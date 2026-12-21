@@ -1580,6 +1580,7 @@ func TestManagementResponseExposesPluginSupportHeaderForCORS(t *testing.T) {
 
 	server := newTestServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/v0/management/config", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Origin", "http://127.0.0.1:5173")
 	rr := httptest.NewRecorder()
 	server.engine.ServeHTTP(rr, req)
@@ -1590,18 +1591,18 @@ func TestManagementResponseExposesPluginSupportHeaderForCORS(t *testing.T) {
 	if got := rr.Header().Get("X-CPA-SUPPORT-PLUGIN"); got != pluginhost.SupportPluginHeaderValue() {
 		t.Fatalf("X-CPA-SUPPORT-PLUGIN = %q, want %q", got, pluginhost.SupportPluginHeaderValue())
 	}
-
-	exposedHeaders := make(map[string]struct{})
-	for _, headerName := range strings.Split(rr.Header().Get("Access-Control-Expose-Headers"), ",") {
-		headerName = strings.ToLower(strings.TrimSpace(headerName))
-		if headerName != "" {
-			exposedHeaders[headerName] = struct{}{}
-		}
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("management endpoint must not emit Access-Control-Allow-Origin, got %q", got)
 	}
-	for _, headerName := range corsExposedResponseHeaders {
-		if _, ok := exposedHeaders[strings.ToLower(headerName)]; !ok {
-			t.Fatalf("Access-Control-Expose-Headers missing %s: %q", headerName, rr.Header().Get("Access-Control-Expose-Headers"))
-		}
+
+	// Remote request must be rejected with 403 even when MANAGEMENT_PASSWORD is set.
+	remoteReq := httptest.NewRequest(http.MethodGet, "/v0/management/config", nil)
+	remoteReq.RemoteAddr = "192.0.2.9:12345"
+	remoteReq.Header.Set("Authorization", "Bearer test-management-key")
+	remoteRR := httptest.NewRecorder()
+	server.engine.ServeHTTP(remoteRR, remoteReq)
+	if remoteRR.Code != http.StatusForbidden {
+		t.Fatalf("remote status = %d, want %d body=%s", remoteRR.Code, http.StatusForbidden, remoteRR.Body.String())
 	}
 }
 
@@ -1669,6 +1670,7 @@ func TestManagementUsageRequiresManagementAuthAndPopsArray(t *testing.T) {
 	redisqueue.Enqueue([]byte(`{"id":2}`))
 
 	missingKeyReq := httptest.NewRequest(http.MethodGet, "/v0/management/usage-queue?count=2", nil)
+	missingKeyReq.RemoteAddr = "127.0.0.1:12345"
 	missingKeyRR := httptest.NewRecorder()
 	server.engine.ServeHTTP(missingKeyRR, missingKeyReq)
 	if missingKeyRR.Code != http.StatusUnauthorized {
@@ -1676,6 +1678,7 @@ func TestManagementUsageRequiresManagementAuthAndPopsArray(t *testing.T) {
 	}
 
 	legacyReq := httptest.NewRequest(http.MethodGet, "/v0/management/usage?count=2", nil)
+	legacyReq.RemoteAddr = "127.0.0.1:12345"
 	legacyReq.Header.Set("Authorization", "Bearer test-management-key")
 	legacyRR := httptest.NewRecorder()
 	server.engine.ServeHTTP(legacyRR, legacyReq)
@@ -1684,6 +1687,7 @@ func TestManagementUsageRequiresManagementAuthAndPopsArray(t *testing.T) {
 	}
 
 	authReq := httptest.NewRequest(http.MethodGet, "/v0/management/usage-queue?count=2", nil)
+	authReq.RemoteAddr = "127.0.0.1:12345"
 	authReq.Header.Set("Authorization", "Bearer test-management-key")
 	authRR := httptest.NewRecorder()
 	server.engine.ServeHTTP(authRR, authReq)
@@ -1729,6 +1733,7 @@ func TestManagementPluginsRouteRegistered(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/v0/management/plugins", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Authorization", "Bearer test-management-key")
 	rr := httptest.NewRecorder()
 	server.engine.ServeHTTP(rr, req)
@@ -1749,6 +1754,7 @@ func TestManagementPluginsRouteRegistered(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/v0/management/plugins/sample/config", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Authorization", "Bearer test-management-key")
 	rr = httptest.NewRecorder()
 	server.engine.ServeHTTP(rr, req)
@@ -1767,6 +1773,7 @@ func TestManagementPluginsRouteRegistered(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/v0/management/plugins/sample", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Authorization", "Bearer test-management-key")
 	rr = httptest.NewRecorder()
 	server.engine.ServeHTTP(rr, req)
@@ -1933,6 +1940,7 @@ func TestExampleAPIKeySafeModeShowsWarningAndKeepsManagement(t *testing.T) {
 
 	t.Run("management endpoints still work", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/v0/management/config", nil)
+		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("Authorization", "Bearer test-management-key")
 		rr := httptest.NewRecorder()
 		server.engine.ServeHTTP(rr, req)

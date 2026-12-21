@@ -33,7 +33,7 @@ func TestManagementServerIDAuthenticationAndV0Compatibility(t *testing.T) {
 		{"wrong key", "GET", "/v8/management/server/server-id", "wrong", "127.0.0.1:9000", 401, ""},
 		{"missing key", "GET", "/v8/management/server/server-id", "", "127.0.0.1:9000", 401, ""},
 		{"remote forbidden", "GET", "/v8/management/server/server-id", "local-test", "192.0.2.2:9000", 403, ""},
-		{"preflight", "OPTIONS", "/v8/management/server/server-id", "local-test", "127.0.0.1:9000", 204, ""},
+		{"preflight", "OPTIONS", "/v8/management/server/server-id", "local-test", "127.0.0.1:9000", 403, ""},
 		{"v0 JSON", "GET", "/v0/management/config", "local-test", "127.0.0.1:9000", 200, testServerID},
 		{"v0 wrong key", "GET", "/v0/management/config", "wrong", "127.0.0.1:9000", 401, ""},
 		{"unauthenticated callback", "GET", "/v8/management/oauth/callback", "", "127.0.0.1:9000", 400, ""},
@@ -56,8 +56,8 @@ func TestManagementServerIDAuthenticationAndV0Compatibility(t *testing.T) {
 				if strings.TrimSpace(resp.Body.String()) != `{"server-id":"`+testServerID+`"}` {
 					t.Fatalf("identity body = %s", resp.Body)
 				}
-				if !strings.Contains(resp.Header().Get("Access-Control-Expose-Headers"), testServerIDHeader) {
-					t.Fatalf("missing exposed server ID header: %v", resp.Header())
+				if got := resp.Header().Get("Access-Control-Allow-Origin"); got != "" {
+					t.Fatalf("management endpoint must not emit ACAO: %v", resp.Header())
 				}
 			}
 			if tc.name == "v0 JSON" {
@@ -115,6 +115,7 @@ func TestManagementServerIDConfigWrites(t *testing.T) {
 			s.mgmt.SetConfig(cfg)
 			request := func(method, path, body string) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(method, "/v8/management"+path, strings.NewReader(body))
+				req.RemoteAddr = "127.0.0.1:12345"
 				req.Header.Set("Authorization", "Bearer test-management-key")
 				resp := httptest.NewRecorder()
 				s.engine.ServeHTTP(resp, req)

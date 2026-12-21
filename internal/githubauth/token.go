@@ -3,7 +3,6 @@ package githubauth
 
 import (
 	"net/url"
-	"os"
 	"strings"
 	"sync/atomic"
 )
@@ -16,21 +15,13 @@ func SetToken(token string) {
 	configuredToken.Store(&token)
 }
 
-// ResolveToken prefers the server configuration, then the legacy environment settings.
+// ResolveToken returns only the explicitly configured server.github-token.
+// Ambient environment variables are intentionally ignored.
 func ResolveToken() string {
 	if token := configuredToken.Load(); token != nil && *token != "" {
 		return *token
 	}
-	for _, name := range []string{"GITHUB_TOKEN", "github_token"} {
-		if token := strings.TrimSpace(os.Getenv(name)); token != "" {
-			return token
-		}
-	}
-	gitURL := strings.ToLower(strings.TrimSpace(os.Getenv("GITSTORE_GIT_URL")))
-	if !strings.Contains(gitURL, "github.com") {
-		return ""
-	}
-	return strings.TrimSpace(os.Getenv("GITSTORE_GIT_TOKEN"))
+	return ""
 }
 
 // TokenForURL never exposes the shared credential outside the HTTPS GitHub API.

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	DefaultRegistryURL = "https://raw.githubusercontent.com/router-for-me/CLIProxyAPI-Plugins-Store/main/registry.json"
+	DefaultRegistryURL = ""
 	DefaultSourceID    = "official"
 	DefaultSourceName  = "Official"
 	SchemaVersion      = 1
@@ -96,9 +96,14 @@ func DefaultSource() Source {
 }
 
 func NormalizeSources(registryURLs []string) ([]Source, error) {
-	out := []Source{DefaultSource()}
-	seenIDs := map[string]string{DefaultSourceID: DefaultRegistryURL}
-	seenURLs := map[string]struct{}{DefaultRegistryURL: {}}
+	out := []Source{}
+	seenIDs := map[string]string{}
+	seenURLs := map[string]struct{}{}
+	if strings.TrimSpace(DefaultRegistryURL) != "" {
+		out = append(out, DefaultSource())
+		seenIDs[DefaultSourceID] = DefaultRegistryURL
+		seenURLs[DefaultRegistryURL] = struct{}{}
+	}
 	for _, registryURL := range registryURLs {
 		registryURL = strings.TrimSpace(registryURL)
 		if registryURL == "" {
@@ -488,8 +493,8 @@ func ValidateArtifact(artifact Artifact) error {
 	if errParse != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return fmt.Errorf("invalid artifact url")
 	}
-	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return fmt.Errorf("artifact url must use http or https")
+	if parsed.Scheme != "https" {
+		return fmt.Errorf("artifact url must use https")
 	}
 	if hasSensitiveQueryParameter(parsed) {
 		return fmt.Errorf("artifact url contains sensitive query parameter")

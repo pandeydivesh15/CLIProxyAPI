@@ -505,35 +505,20 @@ func TestRefreshModelCatalogsOnDemand(t *testing.T) {
 		t.Fatalf("RefreshModelCatalogs failed: %v", errAll)
 	}
 
-	// Verify default source fallback reports the actual candidate URL that succeeded.
-	brokenPrimary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer brokenPrimary.Close()
-	for _, ch := range []chan struct{}{generalPublished, codexPublished, devinPublished} {
-		for len(ch) > 0 {
-			<-ch
-		}
-	}
-	modelsURLs = []string{brokenPrimary.URL, generalSrv.URL}
+	// With embedded-only default catalogs hardened on, an empty Catalog source
+	// stays on the embedded catalog instead of polling remote fallback URLs.
+	modelsURLs = []string{generalSrv.URL}
 	UpdateModelCatalogSources(CatalogSources{
 		Catalog:      "",
 		CodexCatalog: codexSrv.URL,
 		DevinCatalog: devinSrv.URL,
 	}, false)
-	for _, ch := range []<-chan struct{}{generalPublished, codexPublished} {
-		select {
-		case <-ch:
-		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for fallback catalog publication")
-		}
-	}
 	fallbackRes, errFallback := RefreshModelCatalogs(ctx)
 	if errFallback != nil {
-		t.Fatalf("RefreshModelCatalogs with fallback failed: %v", errFallback)
+		t.Fatalf("RefreshModelCatalogs with embedded default failed: %v", errFallback)
 	}
-	if fallbackRes.Catalog != generalSrv.URL || fallbackRes.Sources.Catalog != generalSrv.URL || fallbackRes.Catalogs["catalog"].Source != generalSrv.URL {
-		t.Fatalf("expected fallback source %q, got %+v", generalSrv.URL, fallbackRes)
+	if fallbackRes.Catalog != embeddedCatalogSource || !fallbackRes.Catalogs["catalog"].Skipped {
+		t.Fatalf("expected embedded skipped catalog, got %+v", fallbackRes)
 	}
 }
 

@@ -36,8 +36,8 @@ var (
 	sidebandUpgrader = websocket.Upgrader{
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,
-		CheckOrigin: func(*http.Request) bool {
-			return true
+		CheckOrigin: func(r *http.Request) bool {
+			return strings.TrimSpace(r.Header.Get("Origin")) == ""
 		},
 	}
 )

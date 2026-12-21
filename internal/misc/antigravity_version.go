@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	antigravityHubLatestManifestURL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/manifest/latest-arm64-mac.yml"
+	antigravityHubLatestManifestURL = ""
 )
 
 // Changelists belong to specific Hub releases, not to the latest manifest in
@@ -94,29 +94,8 @@ func StartAntigravityVersionUpdaterWithProxyProvider(ctx context.Context, proxyP
 	startAntigravityVersionUpdater(ctx, "", proxyProvider, true)
 }
 
-func startAntigravityVersionUpdater(ctx context.Context, proxyURL string, proxyProvider func() string, replaceActive bool) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	runCtx, cancel := context.WithCancel(ctx)
-
-	antigravityVersionMu.Lock()
-	if !replaceActive && antigravityUpdaterCtx != nil && antigravityUpdaterCtx.Err() == nil {
-		antigravityVersionMu.Unlock()
-		cancel()
-		return
-	}
-	if antigravityUpdaterCancel != nil {
-		antigravityUpdaterCancel()
-	}
-	antigravityUpdaterCtx = runCtx
-	antigravityUpdaterCancel = cancel
-	antigravityVersionProxyURL = strings.TrimSpace(proxyURL)
-	antigravityVersionProxyProvider = proxyProvider
-	trigger := antigravityVersionTrigger
-	antigravityVersionMu.Unlock()
-
-	go runAntigravityVersionUpdater(runCtx, cancel, trigger)
+func startAntigravityVersionUpdater(_ context.Context, _ string, _ func() string, _ bool) {
+	// Background manifest polling is disabled; use the compiled fallback version.
 }
 
 func runAntigravityVersionUpdater(ctx context.Context, cancel context.CancelFunc, trigger <-chan struct{}) {
@@ -386,6 +365,9 @@ func fetchAntigravityHubLatestManifestVersion(ctx context.Context, client *http.
 	antigravityVersionMu.RLock()
 	manifestURL := antigravityHubLatestManifestURL
 	antigravityVersionMu.RUnlock()
+	if strings.TrimSpace(manifestURL) == "" {
+		return "", errors.New("antigravity Hub updater manifest lookup disabled")
+	}
 
 	httpReq, errReq := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
 	if errReq != nil {

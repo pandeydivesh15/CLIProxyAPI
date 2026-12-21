@@ -436,7 +436,7 @@ var devinCatalogUpdater = &catalogUpdater{
 	},
 }
 
-var catalogRuntime struct {
+var catalogRuntime = struct {
 	sync.Mutex
 	ctx              context.Context
 	local            bool
@@ -445,6 +445,8 @@ var catalogRuntime struct {
 	proxyProvider    func() string
 	proxyProviderSeq uint64
 	fetchTimeout     time.Duration
+}{
+	local: true,
 }
 
 func currentCatalogFetchTimeout() time.Duration {
@@ -491,12 +493,11 @@ func catalogHTTPClient(proxyURL string) (*http.Client, func(), error) {
 	return client, nil, nil
 }
 
-// SetLocalModelCatalogs sets the process default before the service starts.
-// Explicit catalog sources still take precedence over this default.
-func SetLocalModelCatalogs(local bool) {
+// SetLocalModelCatalogs keeps embedded catalogs as the default even if called with false.
+func SetLocalModelCatalogs(_ bool) {
 	catalogRuntime.Lock()
 	defer catalogRuntime.Unlock()
-	catalogRuntime.local = local
+	catalogRuntime.local = true
 }
 
 // StartModelCatalogUpdaters binds process-wide readers to the service lifetime.

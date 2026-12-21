@@ -82,11 +82,10 @@ func TestCORSPreflightExplicitlyAllowsAuthorization(t *testing.T) {
 	}
 }
 
-// TestCORSPreflightEchoesRequestedAllowHeaders verifies that a preflight for
-// arbitrary custom headers a client may send (SDK telemetry, session, and
-// tracing headers) is answered with those headers explicitly allowed,
-// instead of relying on the wildcard that strict non-wildcard rules reject.
-func TestCORSPreflightEchoesRequestedAllowHeaders(t *testing.T) {
+// TestCORSPreflightDoesNotEchoArbitraryHeaders verifies that preflight responses
+// do not blindly reflect arbitrary Access-Control-Request-Headers and reject
+// cross-origin preflight requests to management endpoints.
+func TestCORSPreflightDoesNotEchoArbitraryHeaders(t *testing.T) {
 	server := newTestServer(t)
 
 	req := httptest.NewRequest(http.MethodOptions, "/v1/chat/completions", nil)
@@ -100,16 +99,25 @@ func TestCORSPreflightEchoesRequestedAllowHeaders(t *testing.T) {
 		t.Fatalf("preflight status = %d, want %d", recorder.Code, http.StatusNoContent)
 	}
 	allowHeaders := recorder.Header().Get("Access-Control-Allow-Headers")
-	if allowHeaders == "*" {
-		t.Fatalf("Access-Control-Allow-Headers = %q, want the requested headers echoed explicitly", allowHeaders)
-	}
 	allowed := make(map[string]bool)
 	for _, name := range strings.Split(allowHeaders, ",") {
 		allowed[http.CanonicalHeaderKey(strings.TrimSpace(name))] = true
 	}
-	for _, want := range []string{"Authorization", "X-Custom-Sdk-Header"} {
-		if !allowed[want] {
-			t.Errorf("Access-Control-Allow-Headers %q does not explicitly allow %s", allowHeaders, want)
-		}
+	if !allowed["Authorization"] {
+		t.Errorf("Access-Control-Allow-Headers %q must allow Authorization", allowHeaders)
+	}
+	if allowed["X-Custom-Sdk-Header"] {
+		t.Errorf("Access-Control-Allow-Headers %q must not reflect arbitrary X-Custom-Sdk-Header", allowHeaders)
+	}
+
+	mgmtReq := httptest.NewRequest(http.MethodOptions, "/v8/management/config", nil)
+	mgmtReq.Header.Set("Origin", "https://evil.example")
+	mgmtRec := httptest.NewRecorder()
+	server.engine.ServeHTTP(mgmtRec, mgmtReq)
+	if mgmtRec.Code != http.StatusForbidden {
+		t.Fatalf("management OPTIONS status = %d, want %d", mgmtRec.Code, http.StatusForbidden)
+	}
+	if got := mgmtRec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("management OPTIONS must not emit ACAO, got %q", got)
 	}
 }

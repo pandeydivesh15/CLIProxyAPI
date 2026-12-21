@@ -28,9 +28,6 @@ func (s *Server) applyAccessConfig(oldCfg, newCfg *config.Config) bool {
 	if s == nil || newCfg == nil {
 		return false
 	}
-	if s.tunnelHub != nil {
-		s.tunnelHub.UpdateAllowedAPIKeys(newCfg.APIKeys)
-	}
 	if s.accessManager == nil {
 		return false
 	}
@@ -152,7 +149,7 @@ func (s *Server) UpdateClientsContext(ctx context.Context, cfg *config.Config) b
 	if s.envManagementSecret {
 		s.registerManagementRoutes()
 		if s.managementRoutesEnabled.CompareAndSwap(false, true) {
-			log.Info("management routes enabled via MANAGEMENT_PASSWORD")
+			log.Info("management routes enabled via MANAGEMENT_PASSWORD (local-only unless remote-management.allow-remote is true)")
 		} else {
 			s.managementRoutesEnabled.Store(true)
 		}

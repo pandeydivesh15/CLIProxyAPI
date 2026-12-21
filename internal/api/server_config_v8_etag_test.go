@@ -32,6 +32,7 @@ func TestConfigV8ETagExposedForCORS(t *testing.T) {
 	do := func(method, body, ifMatch string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "/v8/management/config.yaml", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("Origin", "http://127.0.0.1:5173")
 		req.Header.Set("Authorization", "Bearer test-management-key")
 		if ifMatch != "" {
@@ -41,19 +42,13 @@ func TestConfigV8ETagExposedForCORS(t *testing.T) {
 		server.engine.ServeHTTP(recorder, req)
 		return recorder
 	}
-	wantETagExposed := func(recorder *httptest.ResponseRecorder, status int) string {
+	wantETagNoCORS := func(recorder *httptest.ResponseRecorder, status int) string {
 		t.Helper()
 		if recorder.Code != status {
 			t.Fatalf("status = %d, want %d body=%s", recorder.Code, status, recorder.Body.String())
 		}
-		exposed := false
-		for _, name := range strings.Split(recorder.Header().Get("Access-Control-Expose-Headers"), ",") {
-			if strings.EqualFold(strings.TrimSpace(name), "ETag") {
-				exposed = true
-			}
-		}
-		if !exposed {
-			t.Fatalf("Access-Control-Expose-Headers missing ETag: %q", recorder.Header().Get("Access-Control-Expose-Headers"))
+		if acao := recorder.Header().Get("Access-Control-Allow-Origin"); acao != "" {
+			t.Fatalf("management endpoint must not emit Access-Control-Allow-Origin, got %q", acao)
 		}
 		etag := recorder.Header().Get("ETag")
 		if etag == "" {
@@ -62,11 +57,9 @@ func TestConfigV8ETagExposedForCORS(t *testing.T) {
 		return etag
 	}
 
-	etag := wantETagExposed(do(http.MethodGet, "", ""), http.StatusOK)
-	// A stale precondition reports the current version, still CORS-readable.
-	wantETagExposed(do(http.MethodPut, "config-version: 8\n", `"stale"`), http.StatusPreconditionFailed)
-	// A successful conditional write chains through its exposed new ETag.
-	wantETagExposed(do(http.MethodPut, "config-version: 8\nserver: {port: 8318}\n", etag), http.StatusOK)
+	etag := wantETagNoCORS(do(http.MethodGet, "", ""), http.StatusOK)
+	wantETagNoCORS(do(http.MethodPut, "config-version: 8\n", `"stale"`), http.StatusPreconditionFailed)
+	wantETagNoCORS(do(http.MethodPut, "config-version: 8\nserver: {port: 8318}\n", etag), http.StatusOK)
 }
 
 func TestConfigV8RawYAMLThroughServer(t *testing.T) {
@@ -86,16 +79,18 @@ func TestConfigV8RawYAMLThroughServer(t *testing.T) {
 	server.cfgMu.Unlock()
 	server.mgmt.SetConfig(cfg)
 
-	// Unauthenticated raw read must still be rejected.
+	// Unauthenticated local raw read must still be rejected with 401.
 	unauthReq := httptest.NewRequest(http.MethodGet, "/v8/management/config.yaml?raw=true", nil)
+	unauthReq.RemoteAddr = "127.0.0.1:12345"
 	unauthRec := httptest.NewRecorder()
 	server.engine.ServeHTTP(unauthRec, unauthReq)
 	if unauthRec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated raw GET status = %d, want 401", unauthRec.Code)
 	}
 
-	// Authenticated raw read returns exact bytes with CORS-exposed ETag and Server ID.
+	// Authenticated local raw read returns exact bytes with ETag and Server ID, without CORS headers.
 	req := httptest.NewRequest(http.MethodGet, "/v8/management/config.yaml?raw=true", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
 	req.Header.Set("Origin", "http://127.0.0.1:5173")
 	req.Header.Set("Authorization", "Bearer test-management-key")
 	rec := httptest.NewRecorder()
@@ -116,8 +111,8 @@ func TestConfigV8RawYAMLThroughServer(t *testing.T) {
 	if gotID := rec.Header().Get(testServerIDHeader); gotID != cfg.ServerID {
 		t.Fatalf("raw GET %s = %q, want %q", testServerIDHeader, gotID, cfg.ServerID)
 	}
-	if !strings.Contains(rec.Header().Get("Access-Control-Expose-Headers"), "ETag") {
-		t.Fatalf("Access-Control-Expose-Headers missing ETag: %q", rec.Header().Get("Access-Control-Expose-Headers"))
+	if acao := rec.Header().Get("Access-Control-Allow-Origin"); acao != "" {
+		t.Fatalf("management raw GET must not emit Access-Control-Allow-Origin, got %q", acao)
 	}
 
 	// Home mode disables local management routes including raw config reads.

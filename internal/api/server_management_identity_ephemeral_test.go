@@ -38,6 +38,7 @@ func TestManagementServerIDEphemeralReadOnlyConfig(t *testing.T) {
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "/v8/management"+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("X-Management-Key", "test-management-key")
 		resp := httptest.NewRecorder()
 		s.engine.ServeHTTP(resp, req)

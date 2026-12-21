@@ -186,8 +186,8 @@ func validateManifestSourceURL(sourceURL string) error {
 	if errParse != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return fmt.Errorf("invalid source-url")
 	}
-	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return fmt.Errorf("source-url must use http or https")
+	if parsed.Scheme != "https" {
+		return fmt.Errorf("source-url must use https")
 	}
 	if hasSensitiveQueryParameter(parsed) {
 		return fmt.Errorf("source-url contains sensitive query parameter")

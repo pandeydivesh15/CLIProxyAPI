@@ -50,6 +50,9 @@ func (c Client) FetchRegistry(ctx context.Context) (Registry, error) {
 	if registryURL == "" {
 		registryURL = DefaultRegistryURL
 	}
+	if registryURL == "" {
+		return Registry{}, fmt.Errorf("plugin store registry url is required (default registry disabled)")
+	}
 	data, errDownload := c.get(ctx, registryURL, "application/json", RequestKindRegistry, 0)
 	if errDownload != nil {
 		return Registry{}, errDownload

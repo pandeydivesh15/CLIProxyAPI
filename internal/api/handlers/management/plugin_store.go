@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +118,13 @@ type sourcedPlugin struct {
 }
 
 func (h *Handler) ListPluginStore(c *gin.Context) {
+	c.JSON(http.StatusNotFound, gin.H{
+		"error":   "disabled",
+		"message": "remote plugin store is disabled",
+	})
+}
+
+func (h *Handler) listPluginStoreDisabled(c *gin.Context) {
 	pluginsEnabled, pluginsDir, proxyURL, sourceConfigs, storeAuth, configs, host := h.pluginStoreSnapshot()
 	resolvedPluginsDir, errResolvePluginsDir := config.ResolvePluginsDir(pluginsDir)
 	if errResolvePluginsDir != nil {
@@ -229,7 +235,10 @@ func pluginStoreForceRefresh(c *gin.Context) bool {
 }
 
 func (h *Handler) InstallPluginFromStore(c *gin.Context) {
-	h.installPluginFromStore(c, runtime.GOOS, runtime.GOARCH)
+	c.JSON(http.StatusNotFound, gin.H{
+		"error":   "disabled",
+		"message": "remote plugin store is disabled",
+	})
 }
 
 func (h *Handler) installPluginFromStore(c *gin.Context, goos, goarch string) {
