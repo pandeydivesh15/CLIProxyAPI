@@ -49,7 +49,6 @@ type Handler struct {
 	authManager             *coreauth.Manager
 	tokenStore              coreauth.Store
 	localPassword           string
-	allowRemoteOverride     bool
 	envSecret               string
 	logDir                  string
 	postAuthHook            coreauth.PostAuthHook
@@ -78,13 +77,12 @@ func NewHandler(cfg *config.Config, configFilePath string, manager *coreauth.Man
 	envSecret = strings.TrimSpace(envSecret)
 
 	h := &Handler{
-		cfg:                 cfg.CloneForRuntime(),
-		configFilePath:      configFilePath,
-		failedAttempts:      make(map[string]*attemptInfo),
-		authManager:         manager,
-		tokenStore:          sdkAuth.GetTokenStore(),
-		allowRemoteOverride: envSecret != "",
-		envSecret:           envSecret,
+		cfg:            cfg.CloneForRuntime(),
+		configFilePath: configFilePath,
+		failedAttempts: make(map[string]*attemptInfo),
+		authManager:    manager,
+		tokenStore:     sdkAuth.GetTokenStore(),
+		envSecret:      envSecret,
 	}
 	h.startAttemptCleanup()
 	return h
@@ -422,7 +420,7 @@ func (h *Handler) authenticateManagementKey(cfg managementAuthConfig, clientIP s
 	if h == nil {
 		return false, http.StatusForbidden, "remote management disabled"
 	}
-	allowRemote := cfg.allowRemote || h.allowRemoteOverride
+	allowRemote := cfg.allowRemote
 	secretHash := cfg.secretHash
 	envSecret := h.envSecret
 

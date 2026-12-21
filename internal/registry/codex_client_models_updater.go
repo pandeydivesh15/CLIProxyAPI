@@ -8,16 +8,17 @@ import (
 
 const maxCodexClientModelsSize = 8 << 20
 
-var codexClientModelsURLs = []string{
-	"https://raw.githubusercontent.com/router-for-me/models/refs/heads/main/codex_client_models.json",
-	"https://models.router-for.me/codex_client_models.json",
-}
+var codexClientModelsURLs []string
 
 // StartCodexClientModelsUpdater starts a background updater that fetches the
 // Codex client model catalog immediately and then refreshes it every 3 hours.
 // Safe to call multiple times; only one updater will run.
 func StartCodexClientModelsUpdater(ctx context.Context) {
-	codexCatalogUpdater.configure(ctx, "")
+	source := ""
+	if len(codexClientModelsURLs) == 0 {
+		source = embeddedCatalogSource
+	}
+	codexCatalogUpdater.configure(ctx, source)
 }
 
 func tryRefreshCodexClientModels(ctx context.Context, label string) {

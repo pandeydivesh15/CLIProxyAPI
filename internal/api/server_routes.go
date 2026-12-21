@@ -14,7 +14,6 @@ import (
 	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
 	managementHandlers "github.com/router-for-me/CLIProxyAPI/v8/internal/api/handlers/management"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/api/middleware"
 	claudemodels "github.com/router-for-me/CLIProxyAPI/v8/internal/client/claude/models"
 	codexlive "github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/live"
 	codexmodels "github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/models"
@@ -98,10 +97,7 @@ func (s *Server) setupRoutes() {
 		v1.GET("/live/:call_id", s.codexLiveHandler.HandleSideband)
 	}
 
-	s.engine.GET("/v1/tunnel", s.handleWebsocketTunnel)
-	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodTrace, http.MethodConnect} {
-		s.engine.Handle(method, "/v1/tunnel", s.handleWebsocketTunnel)
-	}
+	// WebSocket tunnel (/v1/tunnel) is disabled in this hardened build.
 
 	realtimeAuth := realtimeAuthMiddleware(s.accessManager, s.codexLiveHandler)
 	standardAuth := realtimeStandardAuthMiddleware(s.accessManager)
@@ -635,32 +631,12 @@ func (s *Server) AttachWebsocketRoute(path string, handler http.Handler) {
 	s.wsRouteMu.Unlock()
 
 	authMiddleware := AuthMiddleware(s.accessManager)
-	conditionalAuth := func(c *gin.Context) {
-		if !s.wsAuthEnabled.Load() {
-			middleware.CaptureAuthenticatedRequestBody(c)
-			if c.IsAborted() {
-				return
-			}
-			c.Next()
-			return
-		}
-		authMiddleware(c)
-	}
 	finalHandler := func(c *gin.Context) {
 		handler.ServeHTTP(c.Writer, c.Request)
 		c.Abort()
 	}
 
-	s.engine.GET(trimmed, conditionalAuth, finalHandler)
-}
-
-func (s *Server) handleWebsocketTunnel(c *gin.Context) {
-	if s == nil || s.tunnelHub == nil {
-		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "tunnel hub unavailable"})
-		return
-	}
-	s.tunnelHub.ServeHTTP(c.Writer, c.Request)
-	c.Abort()
+	s.engine.GET(trimmed, authMiddleware, finalHandler)
 }
 
 // isAnthropicModelsRequest reports whether a /v1/models request should be served in

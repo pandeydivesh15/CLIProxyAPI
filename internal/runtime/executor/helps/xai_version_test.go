@@ -230,7 +230,9 @@ func TestStartXAIVersionUpdaterLifecycle(t *testing.T) {
 	restoreVersion := SetXAIClientVersionForTest(DefaultXAIFallbackClientVersion)
 	defer restoreVersion()
 
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"name":"@xai-official/grok","version":"1.0.60"}`))
 	}))
@@ -238,18 +240,17 @@ func TestStartXAIVersionUpdaterLifecycle(t *testing.T) {
 
 	restoreURL := OverrideXAINPMRegistryURLForTest(server.URL)
 	defer restoreURL()
-	notified := make(chan struct{}, 1)
-	restoreHook := SetXAIVersionRefreshedHookForTest(notified)
-	defer restoreHook()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	StartXAIVersionUpdater(ctx, "")
-	waitXAIVersionRefresh(t, notified)
 
-	if got := GetXAIClientVersion(); got != "1.0.60" {
-		t.Fatalf("GetXAIClientVersion() = %q, want 1.0.60 after StartXAIVersionUpdater", got)
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("StartXAIVersionUpdater made %d outbound requests, want 0", got)
+	}
+	if got := GetXAIClientVersion(); got != DefaultXAIFallbackClientVersion {
+		t.Fatalf("GetXAIClientVersion() = %q, want fallback %q", got, DefaultXAIFallbackClientVersion)
 	}
 }
 
@@ -257,37 +258,30 @@ func TestStartXAIVersionUpdaterRestartsWithNewContext(t *testing.T) {
 	restoreVersion := SetXAIClientVersionForTest(DefaultXAIFallbackClientVersion)
 	defer restoreVersion()
 
-	var published atomic.Value
-	published.Store("1.0.70")
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		version, _ := published.Load().(string)
-		_, _ = w.Write([]byte(`{"version":` + strconv.Quote(version) + `}`))
+		_, _ = w.Write([]byte(`{"version":"1.0.70"}`))
 	}))
 	defer server.Close()
 
 	restoreURL := OverrideXAINPMRegistryURLForTest(server.URL)
 	defer restoreURL()
-	notified := make(chan struct{}, 2)
-	restoreHook := SetXAIVersionRefreshedHookForTest(notified)
-	defer restoreHook()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	StartXAIVersionUpdater(ctx, "")
-	waitXAIVersionRefresh(t, notified)
-	if got := GetXAIClientVersion(); got != "1.0.70" {
-		cancel()
-		t.Fatalf("GetXAIClientVersion() = %q, want 1.0.70", got)
-	}
 	cancel()
 
-	published.Store("1.0.71")
 	restartCtx, restartCancel := context.WithCancel(context.Background())
 	defer restartCancel()
 	StartXAIVersionUpdater(restartCtx, "")
-	waitXAIVersionRefresh(t, notified)
-	if got := GetXAIClientVersion(); got != "1.0.71" {
-		t.Fatalf("GetXAIClientVersion() = %q, want 1.0.71 after restart", got)
+
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("StartXAIVersionUpdater made %d outbound requests, want 0", got)
+	}
+	if got := GetXAIClientVersion(); got != DefaultXAIFallbackClientVersion {
+		t.Fatalf("GetXAIClientVersion() = %q, want fallback %q", got, DefaultXAIFallbackClientVersion)
 	}
 }
 

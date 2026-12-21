@@ -44,7 +44,14 @@ type startupConfig struct {
 }
 
 func standbyConfig() *Config {
-	cfg := &Config{CredentialInFlight: DefaultCredentialInFlightConfig()}
+	cfg := &Config{
+		Host:               "127.0.0.1",
+		CredentialInFlight: DefaultCredentialInFlightConfig(),
+		RemoteManagement: RemoteManagement{
+			DisableControlPanel:    true,
+			DisableAutoUpdatePanel: true,
+		},
+	}
 	cfg.NormalizePluginsConfig()
 	cfg.NormalizeClaudeConfig()
 	return cfg
@@ -63,7 +70,9 @@ func validateStartupConfig(data []byte, optional bool) (*startupConfig, error) {
 
 	var cfg Config
 	// Keep defaults aligned with LoadConfigOptional.
-	cfg.Host = "" // Default empty: binds to all interfaces (IPv4 + IPv6)
+	cfg.Host = "127.0.0.1"
+	cfg.RemoteManagement.DisableControlPanel = true
+	cfg.RemoteManagement.DisableAutoUpdatePanel = true
 	cfg.LoggingToFile = false
 	cfg.LogsMaxTotalSizeMB = 0
 	cfg.ErrorLogsMaxFiles = 10

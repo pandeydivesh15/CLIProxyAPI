@@ -17,10 +17,7 @@ import (
 // ModelsRefreshInterval is the shared cadence for model catalogs and account entitlements.
 const ModelsRefreshInterval = 3 * time.Hour
 
-var modelsURLs = []string{
-	"https://raw.githubusercontent.com/router-for-me/models/refs/heads/main/models.json",
-	"https://models.router-for.me/models.json",
-}
+var modelsURLs []string
 
 //go:embed models/models.json
 var embeddedModelsJSON []byte
@@ -75,7 +72,11 @@ func init() {
 // immediately on startup and then refreshes the model catalog every 3 hours.
 // Safe to call multiple times; only one updater will run.
 func StartModelsUpdater(ctx context.Context) {
-	generalCatalogUpdater.configure(ctx, "")
+	source := ""
+	if len(modelsURLs) == 0 {
+		source = embeddedCatalogSource
+	}
+	generalCatalogUpdater.configure(ctx, source)
 }
 
 // detectChangedProviders compares two model catalogs and returns provider names

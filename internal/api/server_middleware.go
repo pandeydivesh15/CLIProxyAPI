@@ -57,6 +57,10 @@ var corsAllowedRequestHeaders = []string{
 	"X-Goog-Api-Key",
 	"Anthropic-Version",
 	"Anthropic-Beta",
+	"OpenAI-Organization",
+	"OpenAI-Project",
+	"OpenAI-Beta",
+	"X-Request-Id",
 }
 
 const (
@@ -386,9 +390,13 @@ func (s *Server) exampleAPIKeySafeModeMiddleware() gin.HandlerFunc {
 
 		closeUnconsumedRequestOnAbort(c)
 		c.Header("X-CPA-SAFE-MODE", "example-api-key")
+		msg := "Proxy API endpoints are disabled because api-keys contains template values. Replace template api-keys in config.yaml, then retry."
+		if cfg := s.getConfig(); cfg != nil && !cfg.RemoteManagement.DisableControlPanel {
+			msg = "Proxy API endpoints are disabled because api-keys contains template values. Open /management.html?safe-mode=configure, update api-keys in Management, then retry."
+		}
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 			"error":   "unsafe_example_api_key",
-			"message": "Proxy API endpoints are disabled because api-keys contains template values. Open /management.html?safe-mode=configure, update api-keys in Management, then retry.",
+			"message": msg,
 		})
 	}
 }
@@ -427,13 +435,28 @@ func isExampleAPIKeySafeModeProxyPath(path string) bool {
 	}
 }
 
+func isManagementCORSPath(path string) bool {
+	return path == "/v0/management" ||
+		strings.HasPrefix(path, "/v0/management/") ||
+		path == "/v8/management" ||
+		strings.HasPrefix(path, "/v8/management/") ||
+		path == "/management.html"
+}
+
 // corsMiddleware returns a Gin middleware handler that adds CORS headers
-// to every response, allowing cross-origin requests.
-//
-// Returns:
-//   - gin.HandlerFunc: The CORS middleware handler
+// for API routes while excluding management routes and restricting allowed headers.
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if isManagementCORSPath(c.Request.URL.Path) {
+			if c.Request.Method == http.MethodOptions {
+				closeUnconsumedRequestOnAbort(c)
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			c.Next()
+			return
+		}
+
 		c.Header("Access-Control-Allow-Origin", "*")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		c.Header("Access-Control-Allow-Headers", corsAllowHeadersValue(c.Request))
@@ -449,37 +472,10 @@ func corsMiddleware() gin.HandlerFunc {
 	}
 }
 
-// corsAllowHeadersValue builds the Access-Control-Allow-Headers value for a
-// request. It always names the known API request headers explicitly and, for
-// preflight requests, also echoes the headers the client asked about, so no
-// allowed header depends on the wildcard that strict non-wildcard rules
-// reject for Authorization. Echoing requested headers preserves the previous
-// wildcard behavior for arbitrary custom client headers without widening
-// the allowed origins or enabling credentials.
-func corsAllowHeadersValue(req *http.Request) string {
-	allowed := make([]string, 0, len(corsAllowedRequestHeaders))
-	seen := make(map[string]struct{}, len(corsAllowedRequestHeaders))
-	appendHeader := func(name string) {
-		name = http.CanonicalHeaderKey(strings.TrimSpace(name))
-		if name == "" {
-			return
-		}
-		key := strings.ToLower(name)
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		allowed = append(allowed, name)
-	}
-	for _, name := range corsAllowedRequestHeaders {
-		appendHeader(name)
-	}
-	if req != nil && req.Method == http.MethodOptions {
-		for _, name := range strings.Split(req.Header.Get("Access-Control-Request-Headers"), ",") {
-			appendHeader(name)
-		}
-	}
-	return strings.Join(allowed, ", ")
+// corsAllowHeadersValue returns the explicit allow-list of API request headers
+// without echoing arbitrary client-supplied Access-Control-Request-Headers.
+func corsAllowHeadersValue(_ *http.Request) string {
+	return strings.Join(corsAllowedRequestHeaders, ", ")
 }
 
 // AuthMiddleware returns a Gin middleware handler that authenticates requests

@@ -5,6 +5,10 @@ import "testing"
 func TestGlobalToken(t *testing.T) {
 	t.Cleanup(func() { SetToken("") })
 	t.Setenv("GITHUB_TOKEN", "env-token")
+	t.Setenv("github_token", "lower-token")
+	t.Setenv("GITSTORE_GIT_TOKEN", "gitstore-token")
+	t.Setenv("GITSTORE_GIT_URL", "https://github.com/example/repo.git")
+
 	SetToken(" config-token ")
 	if ResolveToken() != "config-token" {
 		t.Fatal("configuration must take precedence")
@@ -24,7 +28,7 @@ func TestGlobalToken(t *testing.T) {
 		t.Fatal("reload did not replace token")
 	}
 	SetToken("")
-	if ResolveToken() != "env-token" {
-		t.Fatal("clearing configuration must restore environment fallback")
+	if ResolveToken() != "" {
+		t.Fatalf("clearing configuration must not fall back to ambient environment variables, got %q", ResolveToken())
 	}
 }

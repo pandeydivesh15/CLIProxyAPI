@@ -323,23 +323,20 @@ func TestValidateRegistryRejectsInvalidEntries(t *testing.T) {
 	}
 }
 
-func TestNormalizeSourcesAppendsURLsToDefaultSource(t *testing.T) {
+func TestNormalizeSourcesOmitsDisabledDefaultSource(t *testing.T) {
 	t.Parallel()
 
 	sources, errNormalize := NormalizeSources([]string{" https://community.example/registry.json "})
 	if errNormalize != nil {
 		t.Fatalf("NormalizeSources() error = %v", errNormalize)
 	}
-	if len(sources) != 2 {
-		t.Fatalf("sources len = %d, want 2", len(sources))
+	if len(sources) != 1 {
+		t.Fatalf("sources len = %d, want 1", len(sources))
 	}
-	if sources[0].ID != DefaultSourceID || sources[0].URL != DefaultRegistryURL {
-		t.Fatalf("default source = %#v", sources[0])
-	}
-	if sources[1].ID != SourceID("https://community.example/registry.json") ||
-		sources[1].Name != "community.example" ||
-		sources[1].URL != "https://community.example/registry.json" {
-		t.Fatalf("third-party source = %#v", sources[1])
+	if sources[0].ID != SourceID("https://community.example/registry.json") ||
+		sources[0].Name != "community.example" ||
+		sources[0].URL != "https://community.example/registry.json" {
+		t.Fatalf("third-party source = %#v", sources[0])
 	}
 }
 
@@ -354,8 +351,8 @@ func TestNormalizeSourcesSkipsDuplicates(t *testing.T) {
 	if errNormalize != nil {
 		t.Fatalf("NormalizeSources() error = %v", errNormalize)
 	}
-	if len(sources) != 2 {
-		t.Fatalf("sources len = %d, want 2: %#v", len(sources), sources)
+	if len(sources) != 1 {
+		t.Fatalf("sources len = %d, want 1: %#v", len(sources), sources)
 	}
 }
 

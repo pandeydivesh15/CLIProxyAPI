@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	xaiNPMRegistryURL = "https://registry.npmjs.org/@xai-official/grok/latest"
+	xaiNPMRegistryURL = ""
 )
 
 var (
@@ -50,25 +50,8 @@ func GetXAIClientVersion() string {
 	return cachedXAIClientVersion
 }
 
-// StartXAIVersionUpdater starts a background goroutine that periodically refreshes the Grok CLI version from npm.
-// A later call cancels the previous goroutine and binds the new service context and proxy URL.
-// It executes a single fetch on startup and then polls every 3 hours without multiple retries on failure.
-func StartXAIVersionUpdater(ctx context.Context, proxyURL string) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	runCtx, cancel := context.WithCancel(ctx)
-
-	xaiClientVersionMu.Lock()
-	if xaiUpdaterCancel != nil {
-		xaiUpdaterCancel()
-	}
-	xaiUpdaterCancel = cancel
-	xaiVersionProxyURL = strings.TrimSpace(proxyURL)
-	xaiClientVersionMu.Unlock()
-
-	go runXAIVersionUpdater(runCtx)
-}
+// StartXAIVersionUpdater is disabled in this hardened build; cached fallback version is used.
+func StartXAIVersionUpdater(_ context.Context, _ string) {}
 
 func runXAIVersionUpdater(ctx context.Context) {
 	refreshXAIClientVersion(ctx)
@@ -122,6 +105,9 @@ func FetchXAINPMLatestVersion(ctx context.Context, client *http.Client) (string,
 	xaiClientVersionMu.RLock()
 	registryURL := xaiNPMRegistryURL
 	xaiClientVersionMu.RUnlock()
+	if strings.TrimSpace(registryURL) == "" {
+		return "", errors.New("xai version lookup disabled")
+	}
 
 	req, errReq := http.NewRequestWithContext(fetchCtx, http.MethodGet, registryURL, nil)
 	if errReq != nil {

@@ -5,10 +5,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MoeForge/moego/base64"
@@ -28,7 +28,11 @@ const (
 	antigravityCompactionItemIDPrefix     = "cmp_ag_compact_"
 	pluginCompactionItemIDPrefix          = "cmp_plugin_compact_"
 	antigravityCompactionResponseIDPrefix = "resp_ag_compact_"
-	fixedCompactionKeySecret              = "CLIProxyAPI"
+)
+
+var (
+	antigravityCompactionKeyMu sync.Mutex
+	antigravityCompactionKey   []byte
 )
 
 type antigravityCompactionCapsuleData struct {
@@ -395,10 +399,19 @@ func preserveCompactionAllowedToolsChoice(toolChoice ojson.Result) (string, bool
 	return tcDoc.String(), true
 }
 
-// deriveAntigravityCompactionKey derives an AES-256 key from the fixed CLIProxyAPI secret.
-func deriveAntigravityCompactionKey() []byte {
-	h := sha256.Sum256([]byte(fixedCompactionKeySecret))
-	return h[:]
+// deriveAntigravityCompactionKey returns a per-process random AES-256 key.
+func deriveAntigravityCompactionKey() ([]byte, error) {
+	antigravityCompactionKeyMu.Lock()
+	defer antigravityCompactionKeyMu.Unlock()
+	if len(antigravityCompactionKey) == 32 {
+		return antigravityCompactionKey, nil
+	}
+	key := make([]byte, 32)
+	if _, errRead := io.ReadFull(rand.Reader, key); errRead != nil {
+		return nil, fmt.Errorf("generate compaction key: %w", errRead)
+	}
+	antigravityCompactionKey = key
+	return antigravityCompactionKey, nil
 }
 
 // SealAntigravityCompaction encrypts summary data into an opaque capsule using AES-GCM.
@@ -413,7 +426,10 @@ func SealAntigravityCompaction(summary, modelName string) (string, error) {
 		return "", fmt.Errorf("marshal compaction capsule: %w", errMarshal)
 	}
 
-	key := deriveAntigravityCompactionKey()
+	key, errKey := deriveAntigravityCompactionKey()
+	if errKey != nil {
+		return "", errKey
+	}
 	block, errCipher := aes.NewCipher(key)
 	if errCipher != nil {
 		return "", fmt.Errorf("create cipher: %w", errCipher)
@@ -446,7 +462,10 @@ func UnsealAntigravityCompaction(encryptedContent string) (string, error) {
 		return "", fmt.Errorf("decode compaction capsule: %w", errDecode)
 	}
 
-	key := deriveAntigravityCompactionKey()
+	key, errKey := deriveAntigravityCompactionKey()
+	if errKey != nil {
+		return "", errKey
+	}
 	block, errCipher := aes.NewCipher(key)
 	if errCipher != nil {
 		return "", fmt.Errorf("create cipher: %w", errCipher)

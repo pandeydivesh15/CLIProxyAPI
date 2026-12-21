@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -141,19 +142,24 @@ func TestPluginStoreAuthHeaderIsReevaluatedAcrossRedirect(t *testing.T) {
 	var redirectedHeader string
 	artifactData := []byte("artifact-data")
 	sum := sha256.Sum256(artifactData)
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		redirectedHeader = r.Header.Get("X-Plugin-Token")
 		_, _ = w.Write(artifactData)
 	}))
 	t.Cleanup(target.Close)
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		initialHeader = r.Header.Get("X-Plugin-Token")
 		http.Redirect(w, r, target.URL+"/artifact.zip", http.StatusFound)
 	}))
 	t.Cleanup(source.Close)
 
+	roots := x509.NewCertPool()
+	roots.AddCert(source.Certificate())
+	roots.AddCert(target.Certificate())
+	tlsClient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
+
 	client := Client{
-		HTTPClient: source.Client(),
+		HTTPClient: tlsClient,
 		Auth: []AuthConfig{
 			{
 				Match:          source.URL + "/private/",
@@ -161,13 +167,11 @@ func TestPluginStoreAuthHeaderIsReevaluatedAcrossRedirect(t *testing.T) {
 				Type:           AuthTypeHeader,
 				HeaderName:     "X-Plugin-Token",
 				HeaderValueEnv: "PLUGIN_STORE_HEADER",
-				AllowInsecure:  true,
 			},
 			{
-				Match:         target.URL + "/",
-				ApplyTo:       []string{RequestKindArtifact},
-				Type:          AuthTypeNone,
-				AllowInsecure: true,
+				Match:   target.URL + "/",
+				ApplyTo: []string{RequestKindArtifact},
+				Type:    AuthTypeNone,
 			},
 		},
 	}
@@ -197,7 +201,7 @@ func TestPluginStoreAuthHeaderIsAppliedToMatchingRedirect(t *testing.T) {
 	var redirectedHeader string
 	artifactData := []byte("artifact-data")
 	sum := sha256.Sum256(artifactData)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/private/start.zip" {
 			http.Redirect(w, r, "/private/artifact.zip", http.StatusFound)
 			return
@@ -215,7 +219,6 @@ func TestPluginStoreAuthHeaderIsAppliedToMatchingRedirect(t *testing.T) {
 			Type:           AuthTypeHeader,
 			HeaderName:     "X-Plugin-Token",
 			HeaderValueEnv: "PLUGIN_STORE_HEADER",
-			AllowInsecure:  true,
 		}},
 	}
 	if _, errDownload := client.DownloadArtifact(context.Background(), Artifact{

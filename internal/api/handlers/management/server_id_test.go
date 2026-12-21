@@ -35,6 +35,7 @@ func TestManagementIdentityRemainsBoundToAuthenticatedRequest(t *testing.T) {
 	}, h.GetServerID)
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("Authorization", "Bearer test-management-key")
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
@@ -93,6 +94,7 @@ func TestConfigV8ConcurrentFileWriterDoesNotLoseNewSnapshot(t *testing.T) {
 				},
 			}
 			req := httptest.NewRequest(http.MethodPatch, "/config", body)
+			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set("Authorization", "Bearer test-management-key")
 			status := http.StatusConflict
 			if conditional {
@@ -111,6 +113,7 @@ func TestConfigV8ConcurrentFileWriterDoesNotLoseNewSnapshot(t *testing.T) {
 			// The identity in the config GET comes from its disk snapshot,
 			// even before the watcher publishes that snapshot as runtime config.
 			get := httptest.NewRequest(http.MethodGet, "/config/server/server-id", nil)
+			get.RemoteAddr = "127.0.0.1:12345"
 			get.Header.Set("Authorization", "Bearer test-management-key")
 			got := httptest.NewRecorder()
 			router.ServeHTTP(got, get)
@@ -174,6 +177,7 @@ func TestConfigV8RawYAMLServerIDMatchesDiskSnapshot(t *testing.T) {
 			router.GET("/v8/management/config.yaml", h.ConfigV8)
 
 			req := httptest.NewRequest(http.MethodGet, "/v8/management/config.yaml?raw=true", nil)
+			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set("Authorization", "Bearer test-management-key")
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)

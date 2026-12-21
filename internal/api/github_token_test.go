@@ -25,7 +25,7 @@ func TestServerGitHubTokenReload(t *testing.T) {
 	cleared := updated.CloneForRuntime()
 	cleared.GitHubToken = ""
 	server.UpdateClients(cleared)
-	if util.ResolveGitHubToken() != "environment-token" {
-		t.Fatal("reload did not clear global token")
+	if util.ResolveGitHubToken() != "" {
+		t.Fatalf("reload must clear global token without falling back to ambient env, got %q", util.ResolveGitHubToken())
 	}
 }

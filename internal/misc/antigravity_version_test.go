@@ -271,21 +271,17 @@ func TestStartAntigravityVersionUpdaterUsesConfiguredProxy(t *testing.T) {
 
 	restoreURL := overrideAntigravityVersionURLsForTest(t, manifest.URL)
 	defer restoreURL()
-	notified := make(chan struct{}, 1)
-	restoreHook := SetAntigravityVersionRefreshedHookForTest(notified)
-	defer restoreHook()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	StartAntigravityVersionUpdaterWithProxy(ctx, proxyServer.URL)
-	waitAntigravityVersionRefresh(t, notified)
 
-	if !proxied.Load() {
-		t.Fatal("expected antigravity manifest lookup to route through configured proxy")
+	if proxied.Load() {
+		t.Fatal("StartAntigravityVersionUpdaterWithProxy must not make outbound requests")
 	}
-	if got := AntigravityLatestVersion(); got != "2.41.0" {
-		t.Fatalf("AntigravityLatestVersion() = %q, want %q", got, "2.41.0")
+	if got := AntigravityLatestVersion(); got != antigravityFallbackVersion {
+		t.Fatalf("AntigravityLatestVersion() = %q, want fallback %q", got, antigravityFallbackVersion)
 	}
 }
 
@@ -295,79 +291,27 @@ func TestStartAntigravityVersionUpdaterLegacyCallPreservesActiveProxiedUpdater(t
 	restoreProxy := setAntigravityVersionProxyURLForTest("")
 	defer restoreProxy()
 
-	var published atomic.Value
-	published.Store("2.35.0")
+	var requests atomic.Int32
 	manifest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/yaml")
-		version, _ := published.Load().(string)
-		_, _ = w.Write([]byte("version: " + version + "\n"))
+		_, _ = w.Write([]byte("version: 2.41.0\n"))
 	}))
 	defer manifest.Close()
 
-	var proxied atomic.Bool
-	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		proxied.Store(true)
-		outbound, errReq := http.NewRequestWithContext(r.Context(), r.Method, r.URL.String(), nil)
-		if errReq != nil {
-			http.Error(w, errReq.Error(), http.StatusBadGateway)
-			return
-		}
-		outbound.Header = r.Header.Clone()
-		direct := &http.Client{Transport: &http.Transport{Proxy: nil}}
-		resp, errDo := direct.Do(outbound)
-		if errDo != nil {
-			http.Error(w, errDo.Error(), http.StatusBadGateway)
-			return
-		}
-		defer func() {
-			if errClose := resp.Body.Close(); errClose != nil {
-				t.Errorf("proxy upstream response body close error: %v", errClose)
-			}
-		}()
-		for key, values := range resp.Header {
-			for _, value := range values {
-				w.Header().Add(key, value)
-			}
-		}
-		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, resp.Body)
-	}))
-	defer proxyServer.Close()
-
 	restoreURL := overrideAntigravityVersionURLsForTest(t, manifest.URL)
 	defer restoreURL()
-	notified := make(chan struct{}, 2)
-	restoreHook := SetAntigravityVersionRefreshedHookForTest(notified)
-	defer restoreHook()
-	trigger := make(chan struct{}, 1)
-	restoreTrigger := SetAntigravityVersionTriggerForTest(trigger)
-	defer restoreTrigger()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	StartAntigravityVersionUpdaterWithProxy(ctx, "")
+	StartAntigravityVersionUpdater(ctx)
 
-	StartAntigravityVersionUpdaterWithProxy(ctx, proxyServer.URL)
-	waitAntigravityVersionRefresh(t, notified)
-	if !proxied.Load() {
-		t.Fatal("expected initial fetch to route through configured proxy")
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("StartAntigravityVersionUpdater made %d outbound requests, want 0", got)
 	}
-
-	// A subsequent legacy 1-arg StartAntigravityVersionUpdater call while active must be a no-op
-	// and preserve both the running updater goroutine and its configured proxy.
-	legacyCtx, legacyCancel := context.WithCancel(context.Background())
-	StartAntigravityVersionUpdater(legacyCtx)
-	legacyCancel()
-
-	proxied.Store(false)
-	published.Store("2.41.0")
-	trigger <- struct{}{}
-	waitAntigravityVersionRefresh(t, notified)
-
-	if !proxied.Load() {
-		t.Fatal("legacy StartAntigravityVersionUpdater cleared the active updater proxy")
-	}
-	if got := AntigravityLatestVersion(); got != "2.41.0" {
-		t.Fatalf("AntigravityLatestVersion() = %q, want %q", got, "2.41.0")
+	if got := AntigravityLatestVersion(); got != antigravityFallbackVersion {
+		t.Fatalf("AntigravityLatestVersion() = %q, want fallback %q", got, antigravityFallbackVersion)
 	}
 }
 
@@ -377,37 +321,30 @@ func TestStartAntigravityVersionUpdaterRestartsWithNewContext(t *testing.T) {
 	restoreProxy := setAntigravityVersionProxyURLForTest("")
 	defer restoreProxy()
 
-	var published atomic.Value
-	published.Store("2.41.0")
+	var requests atomic.Int32
 	manifest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		w.Header().Set("Content-Type", "application/yaml")
-		version, _ := published.Load().(string)
-		_, _ = w.Write([]byte("version: " + version + "\n"))
+		_, _ = w.Write([]byte("version: 2.42.0\n"))
 	}))
 	defer manifest.Close()
 
 	restoreURL := overrideAntigravityVersionURLsForTest(t, manifest.URL)
 	defer restoreURL()
-	notified := make(chan struct{}, 2)
-	restoreHook := SetAntigravityVersionRefreshedHookForTest(notified)
-	defer restoreHook()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	StartAntigravityVersionUpdaterWithProxy(ctx, "")
-	waitAntigravityVersionRefresh(t, notified)
-	if got := AntigravityLatestVersion(); got != "2.41.0" {
-		cancel()
-		t.Fatalf("AntigravityLatestVersion() = %q, want %q", got, "2.41.0")
-	}
 	cancel()
 
-	published.Store("2.42.0")
 	restartCtx, restartCancel := context.WithCancel(context.Background())
 	defer restartCancel()
 	StartAntigravityVersionUpdaterWithProxy(restartCtx, "")
-	waitAntigravityVersionRefresh(t, notified)
-	if got := AntigravityLatestVersion(); got != "2.42.0" {
-		t.Fatalf("AntigravityLatestVersion() = %q, want %q after restart", got, "2.42.0")
+
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("StartAntigravityVersionUpdaterWithProxy made %d outbound requests, want 0", got)
+	}
+	if got := AntigravityLatestVersion(); got != antigravityFallbackVersion {
+		t.Fatalf("AntigravityLatestVersion() = %q, want fallback %q", got, antigravityFallbackVersion)
 	}
 }
 

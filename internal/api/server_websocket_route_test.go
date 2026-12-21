@@ -52,7 +52,7 @@ func TestAttachWebsocketRouteDisabledInHomeMode(t *testing.T) {
 					wantStatus := http.StatusNoContent
 					if homeEnabled {
 						wantStatus = http.StatusNotFound
-					} else if wsAuth && token != "test-key" {
+					} else if token != "test-key" {
 						wantStatus = http.StatusUnauthorized
 					}
 					if recorder.Code != wantStatus {

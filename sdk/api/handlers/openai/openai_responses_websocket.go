@@ -75,7 +75,7 @@ var responsesWebsocketUpgrader = websocket.Upgrader{
 	ReadBufferSize:  4096,
 	WriteBufferSize: 4096,
 	CheckOrigin: func(r *http.Request) bool {
-		return true
+		return strings.TrimSpace(r.Header.Get("Origin")) == ""
 	},
 }
 
